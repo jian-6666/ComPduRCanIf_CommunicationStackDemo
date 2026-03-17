@@ -1,0 +1,17 @@
+# Compiled object files
+*.o
+
+# Executables
+*.exe
+ComPduRCanIf_Demo
+ComPduRCanIf_Tests
+
+# CMake build directory
+build/
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+CTestTestfile.cmake
+
+# PDF exports
+*.pdf

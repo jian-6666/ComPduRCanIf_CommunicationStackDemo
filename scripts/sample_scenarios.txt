@@ -1,0 +1,155 @@
+============================================================
+  ComPduRCanIf_CommunicationStackDemo — Sample Scenario Output
+  Annotated expected log output for all five demo scenarios
+============================================================
+
+------------------------------------------------------------
+SCENARIO 1: Periodic TX Demo
+  Run: ./ComPduRCanIf_Demo 1
+  Description: TxPdu_01 (VehicleSpeed + EngineSpeed) is transmitted
+               every 100 ticks. Observe TX at ticks 100 and 200.
+------------------------------------------------------------
+
+[TICK 0001][COM  ] SendSignal SignalId=0 PduId=0 Offset=0 Len=2
+  ^ App writes VehicleSpeed to COM each tick
+
+[TICK 0001][COM  ] SendSignal SignalId=1 PduId=0 Offset=2 Len=2
+  ^ App writes EngineSpeed to COM each tick
+
+... (ticks 2-99 repeat the same pattern) ...
+
+[TICK 0100][COM  ] Periodic TX PduId=0
+  ^ COM period counter reaches 100 — time to transmit TxPdu_01
+
+[TICK 0100][PDUR ] Route TX ComPduId=0 -> CanIfPduId=0
+  ^ PduR routes the PDU from COM layer to CanIf layer
+
+[TICK 0100][CANIF] Transmit PduId=0 DLC=8 Data=78 00 B8 0B 00 00 00 00
+  ^ CanIf simulates CAN bus transmission
+  ^ Data bytes: 0x78 0x00 = VehicleSpeed 120 (little-endian uint16)
+  ^             0xB8 0x0B = EngineSpeed 3000 (little-endian uint16)
+
+[TICK 0100][CANIF] TxConfirmation PduId=0
+  ^ CanIf_MainFunction fires the TX confirmation callback
+
+[TICK 0100][PDUR ] TxConfirmation CanIfPduId=0 -> ComPduId=0 result=0
+  ^ PduR routes the confirmation back up to COM
+
+[TICK 0100][COM  ] TxConfirmation PduId=0 OK
+  ^ COM receives confirmation, clears TX pending flag
+
+... (ticks 101-199 repeat signal writes) ...
+
+[TICK 0200][COM  ] Periodic TX PduId=0
+  ^ Second periodic TX fires at tick 200
+
+[Scenario 1 COMPLETE] Expected TX at ticks 100 and 200.
+
+------------------------------------------------------------
+SCENARIO 2: Event TX Demo
+  Run: ./ComPduRCanIf_Demo 2
+  Description: App writes EventSignal at tick 50, triggering
+               immediate transmission of TxPdu_02.
+------------------------------------------------------------
+
+[TICK 0050][APP  ] Triggering EventSignal at tick 50
+  ^ App layer decides to send an event at tick 50
+
+[TICK 0050][COM  ] SendSignal SignalId=2 PduId=1 Offset=0 Len=1
+  ^ COM stores EventSignal value and sets TX_PENDING flag for TxPdu_02
+
+[TICK 0050][COM  ] Event TX PduId=1
+  ^ Com_MainFunctionTx detects pending flag and transmits immediately
+
+[TICK 0050][PDUR ] Route TX ComPduId=1 -> CanIfPduId=1
+  ^ PduR routes TxPdu_02 to CanIf
+
+[TICK 0050][CANIF] Transmit PduId=1 DLC=8 Data=A5 00 00 00 00 00 00 00
+  ^ CanIf transmits the event frame (EventSignal = 0xA5)
+
+[TICK 0050][CANIF] TxConfirmation PduId=1
+[TICK 0050][PDUR ] TxConfirmation CanIfPduId=1 -> ComPduId=1 result=0
+[TICK 0050][COM  ] TxConfirmation PduId=1 OK
+
+[Scenario 2 COMPLETE] Expected event TX at tick 50.
+
+------------------------------------------------------------
+SCENARIO 3: RX Path Demo
+  Run: ./ComPduRCanIf_Demo 3
+  Description: A simulated RxPdu_01 frame is injected at tick 10.
+               DoorState=1, Temperature=30 (0x1E) are extracted.
+------------------------------------------------------------
+
+[TICK 0010][MAIN ] Injecting RxPdu_01 frame at tick 10
+  ^ Test harness injects a simulated CAN frame
+
+[TICK 0010][CANIF] RxIndication PduId=0 DLC=8 Data=01 1E 00 00 00 00 00 00
+  ^ CanIf receives the frame and logs it
+  ^ Data: byte[0]=0x01 (DoorState=1), byte[1]=0x1E (Temperature=30)
+
+[TICK 0010][PDUR ] Route RX CanIfPduId=0 -> ComPduId=0
+  ^ PduR routes the RX indication from CanIf up to COM
+
+[TICK 0010][COM  ] RxIndication PduId=0 DLC=8
+  ^ COM copies data into RX buffer, resets timeout counter
+
+[TICK 0011][APP  ] DoorState updated: 1
+  ^ App reads DoorState via Com_ReceiveSignal and detects change
+
+[TICK 0011][APP  ] Temperature updated: 30
+  ^ App reads Temperature via Com_ReceiveSignal and detects change
+
+[Scenario 3 COMPLETE] DoorState=1 (expected 1), Temperature=30 (expected 30).
+
+------------------------------------------------------------
+SCENARIO 4: RX Timeout Demo
+  Run: ./ComPduRCanIf_Demo 4
+  Description: No RX frame is injected. After 300 ticks without
+               reception, COM detects a timeout and logs a warning.
+------------------------------------------------------------
+
+... (ticks 1-300: no RX, timeout counter increments silently) ...
+
+[TICK 0301][COM  ] Timeout detected for RxPduId=0 (counter=301 threshold=300)
+  ^ COM_MainFunctionRx detects counter > threshold
+  ^ Timeout fires exactly once (active flag prevents repeated logs)
+
+[TICK 0301][DET  ] ModuleId=0x00B0 ApiId=0x03 ErrorCode=0x05
+  ^ DET records the timeout error (DET_E_TIMEOUT = 0x05)
+
+... (ticks 302-310: timeout active flag suppresses further logs) ...
+
+[Scenario 4 COMPLETE] Expected timeout log at tick 301.
+
+------------------------------------------------------------
+SCENARIO 5: Invalid ID Error Handling Demo
+  Run: ./ComPduRCanIf_Demo 5
+  Description: APIs are called with invalid IDs and NULL pointers.
+               All calls should return E_NOT_OK and trigger DET errors.
+------------------------------------------------------------
+
+[TICK 0000][DET  ] ModuleId=0x00B0 ApiId=0x01 ErrorCode=0x02
+  ^ COM_MODULE_ID=0x00B0, DET_E_INVALID_PDU_ID=0x02
+[Test 1] Com_SendSignal(0xFF): ret=1, DET isSet=1, errorCode=0x02
+  ^ ret=1 means E_NOT_OK, isSet=1 means DET error was recorded
+
+[TICK 0000][DET  ] ModuleId=0x00B0 ApiId=0x02 ErrorCode=0x01
+  ^ DET_E_PARAM_POINTER=0x01
+[Test 2] Com_ReceiveSignal(NULL): ret=1, DET isSet=1, errorCode=0x01
+
+[TICK 0000][DET  ] ModuleId=0x0119 ApiId=0x01 ErrorCode=0x02
+  ^ PDUR_MODULE_ID=0x0119
+[Test 3] PduR_ComTransmit(0xFE): ret=1, DET isSet=1, errorCode=0x02
+
+[TICK 0000][DET  ] ModuleId=0x0060 ApiId=0x01 ErrorCode=0x02
+  ^ CANIF_MODULE_ID=0x0060
+[Test 4] CanIf_Transmit(0xFE): ret=1, DET isSet=1, errorCode=0x02
+
+[TICK 0000][DET  ] ModuleId=0x0060 ApiId=0x01 ErrorCode=0x01
+[Test 5] CanIf_Transmit(NULL): ret=1, DET isSet=1, errorCode=0x01
+
+[Scenario 5 COMPLETE] All invalid calls should show ret=1, DET isSet=1.
+
+============================================================
+  END OF SAMPLE OUTPUT
+============================================================
